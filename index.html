@@ -1,0 +1,314 @@
+import 'dart:convert';
+import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:google_fonts/google_fonts.dart';
+import 'package:local_auth/local_auth.dart';
+
+void main() {
+  runApp(const MyApp());
+}
+
+class MyApp extends StatelessWidget {
+  const MyApp({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return MaterialApp(
+      debugShowCheckedModeBanner: false,
+      theme: ThemeData(
+        scaffoldBackgroundColor: const Color(0xFF0D0D0D),
+      ),
+      home: const LockScreen(),
+    );
+  }
+}
+
+class LockScreen extends StatefulWidget {
+  const LockScreen({super.key});
+
+  @override
+  State<LockScreen> createState() => _LockScreenState();
+}
+
+class _LockScreenState extends State<LockScreen> {
+  final LocalAuthentication auth = LocalAuthentication();
+  final TextEditingController controller = TextEditingController();
+  String savedPassword = "";
+
+  @override
+  void initState() {
+    super.initState();
+    loadPassword();
+    Future.delayed(const Duration(milliseconds: 500), authenticate);
+  }
+
+  Future<void> loadPassword() async {
+    final prefs = await SharedPreferences.getInstance();
+    savedPassword = prefs.getString("password") ?? "";
+  }
+
+  Future<void> authenticate() async {
+    try {
+      bool canCheck = await auth.canCheckBiometrics;
+      if (canCheck) {
+        bool authenticated = await auth.authenticate(
+          localizedReason: "الرجاء تأكيد هويتك",
+          options: const AuthenticationOptions(biometricOnly: true),
+        );
+        if (authenticated && mounted) {
+          Navigator.pushReplacement(
+              context, MaterialPageRoute(builder: (_) => const HomePage()));
+        }
+      }
+    } catch (_) {}
+  }
+
+  Future<void> checkPassword() async {
+    final prefs = await SharedPreferences.getInstance();
+    if (savedPassword.isEmpty) {
+      await prefs.setString("password", controller.text);
+      if (mounted) {
+        Navigator.pushReplacement(
+            context, MaterialPageRoute(builder: (_) => const HomePage()));
+      }
+    } else if (controller.text == savedPassword) {
+      if (mounted) {
+        Navigator.pushReplacement(
+            context, MaterialPageRoute(builder: (_) => const HomePage()));
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      body: Center(
+        child: Padding(
+          padding: const EdgeInsets.all(30),
+          child: TextField(
+            controller: controller,
+            obscureText: true,
+            style: GoogleFonts.amiri(color: Colors.white),
+            decoration: const InputDecoration(
+              hintText: "كلمة المرور",
+              hintStyle: TextStyle(color: Colors.grey),
+              enabledBorder: UnderlineInputBorder(
+                borderSide: BorderSide(color: Colors.white),
+              ),
+            ),
+          ),
+        ),
+      ),
+      floatingActionButton: FloatingActionButton(
+        backgroundColor: Colors.white,
+        onPressed: checkPassword,
+        child: const Icon(Icons.arrow_forward, color: Colors.black),
+      ),
+    );
+  }
+}
+
+class HomePage extends StatelessWidget {
+  const HomePage({super.key});
+
+  final List<String> sections = const [
+    "✍️ أشعاري",
+    "📝 ملاحظاتي",
+    "📚 اقتباساتي",
+    "🌍 كلمات غريبة"
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: Text("مذكّراتي الشعرية",
+            style: GoogleFonts.amiri(color: Colors.white)),
+        backgroundColor: Colors.black,
+      ),
+      body: GridView.builder(
+        padding: const EdgeInsets.all(20),
+        itemCount: sections.length,
+        gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+          crossAxisCount: 2,
+          crossAxisSpacing: 20,
+          mainAxisSpacing: 20,
+        ),
+        itemBuilder: (context, index) {
+          return GestureDetector(
+            onTap: () {
+              Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                      builder: (_) =>
+                          NotesPage(title: sections[index])));
+            },
+            child: Container(
+              decoration: BoxDecoration(
+                color: const Color(0xFF1A1A1A),
+                borderRadius: BorderRadius.circular(25),
+              ),
+              child: Center(
+                child: Text(
+                  sections[index],
+                  textAlign: TextAlign.center,
+                  style: GoogleFonts.amiri(
+                      color: Colors.white, fontSize: 20),
+                ),
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+}
+
+class NotesPage extends StatefulWidget {
+  final String title;
+  const NotesPage({super.key, required this.title});
+
+  @override
+  State<NotesPage> createState() => _NotesPageState();
+}
+
+class _NotesPageState extends State<NotesPage> {
+  List<String> notes = [];
+  List<String> filtered = [];
+  final TextEditingController controller = TextEditingController();
+  final TextEditingController searchController = TextEditingController();
+
+  final List<String> stickers = ["🌙", "✨", "🖤", "📜", "🌧️"];
+
+  @override
+  void initState() {
+    super.initState();
+    load();
+  }
+
+  Future<void> load() async {
+    final prefs = await SharedPreferences.getInstance();
+    String? data = prefs.getString(widget.title);
+    if (data != null) {
+      notes = List<String>.from(json.decode(data));
+      filtered = notes;
+      setState(() {});
+    }
+  }
+
+  Future<void> save() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(widget.title, json.encode(notes));
+  }
+
+  void addNote() {
+    if (controller.text.trim().isEmpty) return;
+    setState(() {
+      notes.add(controller.text.trim());
+      filtered = notes;
+    });
+    save();
+    controller.clear();
+  }
+
+  void deleteNote(int index) {
+    setState(() {
+      notes.removeAt(index);
+      filtered = notes;
+    });
+    save();
+  }
+
+  void search(String value) {
+    setState(() {
+      filtered = notes
+          .where((n) =>
+              n.toLowerCase().contains(value.toLowerCase()))
+          .toList();
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(widget.title,
+            style: GoogleFonts.amiri(color: Colors.white)),
+        backgroundColor: Colors.black,
+      ),
+      body: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.all(10),
+            child: TextField(
+              controller: searchController,
+              onChanged: search,
+              style: const TextStyle(color: Colors.white),
+              decoration: const InputDecoration(
+                hintText: "ابحث...",
+                hintStyle: TextStyle(color: Colors.grey),
+              ),
+            ),
+          ),
+          Wrap(
+            children: stickers.map((s) {
+              return IconButton(
+                icon: Text(s, style: const TextStyle(fontSize: 22)),
+                onPressed: () {
+                  controller.text += s;
+                },
+              );
+            }).toList(),
+          ),
+          Padding(
+            padding: const EdgeInsets.all(10),
+            child: TextField(
+              controller: controller,
+              maxLines: 3,
+              style: GoogleFonts.amiri(color: Colors.white),
+              decoration: const InputDecoration(
+                hintText: "اكتب هنا...",
+                hintStyle: TextStyle(color: Colors.grey),
+              ),
+            ),
+          ),
+          ElevatedButton(
+            onPressed: addNote,
+            child: const Text("حفظ"),
+          ),
+          Expanded(
+            child: ListView.builder(
+              itemCount: filtered.length,
+              itemBuilder: (context, index) {
+                return Container(
+                  margin: const EdgeInsets.all(10),
+                  padding: const EdgeInsets.all(15),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF1A1A1A),
+                    borderRadius: BorderRadius.circular(20),
+                  ),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          filtered[index],
+                          style: GoogleFonts.amiri(
+                              color: Colors.white, fontSize: 18),
+                        ),
+                      ),
+                      IconButton(
+                        icon: const Icon(Icons.delete,
+                            color: Colors.red),
+                        onPressed: () => deleteNote(index),
+                      )
+                    ],
+                  ),
+                );
+              },
+            ),
+          )
+        ],
+      ),
+    );
+  }
+}
